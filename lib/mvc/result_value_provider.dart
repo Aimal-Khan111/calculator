@@ -23,21 +23,40 @@ class ResultValueProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void addValue(String value) {
+    if (value == 'C') {
+      _detailView = '';
+      _resultView = '0';
+    } else if (value == '=') {
+      calculate();
+      return;
+    } else {
+      _detailView += value;
+    }
+
+    notifyListeners();
+  }
+
   void calculate() {
     try {
       String expression = _detailView;
 
-      // First calculate X, / and %
-      while (RegExp(r'[\*X/%]').hasMatch(expression)) {
-        final match = RegExp(
-          r'(-?\d+(?:\.\d+)?)([X/%])(-?\d+(?:\.\d+)?)',
-        ).firstMatch(expression);
+      if (expression.isEmpty) {
+        _resultView = '0';
+        notifyListeners();
+        return;
+      }
 
-        if (match == null) {
-          _resultView = 'Error';
-          notifyListeners();
-          return;
-        }
+      // --------------------------------
+      // Multiplication, Division, Modulo
+      // --------------------------------
+
+      final multiplyDivideRegex = RegExp(
+        r'(-?\d+(?:\.\d+)?)(X|/|%)(-?\d+(?:\.\d+)?)',
+      );
+
+      while (multiplyDivideRegex.hasMatch(expression)) {
+        final match = multiplyDivideRegex.firstMatch(expression)!;
 
         final first = double.parse(match.group(1)!);
         final operator = match.group(2)!;
@@ -45,24 +64,33 @@ class ResultValueProvider extends ChangeNotifier {
 
         double result;
 
-        if (operator == 'X') {
-          result = first * second;
-        } else if (operator == '/') {
-          if (second == 0) {
-            _resultView = 'Error';
-            notifyListeners();
-            return;
-          }
+        switch (operator) {
+          case 'X':
+            result = first * second;
+            break;
 
-          result = first / second;
-        } else {
-          if (second == 0) {
-            _resultView = 'Error';
-            notifyListeners();
-            return;
-          }
+          case '/':
+            if (second == 0) {
+              _resultView = 'Error';
+              notifyListeners();
+              return;
+            }
 
-          result = first % second;
+            result = first / second;
+            break;
+
+          case '%':
+            if (second == 0) {
+              _resultView = 'Error';
+              notifyListeners();
+              return;
+            }
+
+            result = first % second;
+            break;
+
+          default:
+            result = 0;
         }
 
         expression = expression.replaceRange(
@@ -72,11 +100,15 @@ class ResultValueProvider extends ChangeNotifier {
         );
       }
 
-      // Then calculate + and -
+      // -----------------------------
+      // Addition and subtraction
+      // -----------------------------
+
       final numbers = <double>[];
       final operators = <String>[];
 
-      final regex = RegExp(r'-?\d+(?:\.\d+)?|[+-]');
+      final regex = RegExp(r'\d+(?:\.\d+)?|[+-]');
+
       final matches = regex.allMatches(expression);
 
       for (final match in matches) {
@@ -98,16 +130,30 @@ class ResultValueProvider extends ChangeNotifier {
       double result = numbers[0];
 
       for (int i = 0; i < operators.length; i++) {
+        if (i + 1 >= numbers.length) {
+          _resultView = 'Error';
+          notifyListeners();
+          return;
+        }
+
         if (operators[i] == '+') {
           result += numbers[i + 1];
-        } else if (operators[i] == '-') {
+        } else {
           result -= numbers[i + 1];
         }
       }
 
-      _resultView = result % 1 == 0
-          ? result.toInt().toString()
-          : result.toString();
+      // -----------------------------
+      // Remove unnecessary .0
+      // -----------------------------
+
+      if (result.isNaN || result.isInfinite) {
+        _resultView = 'Error';
+      } else if (result % 1 == 0) {
+        _resultView = result.toInt().toString();
+      } else {
+        _resultView = result.toString();
+      }
 
       notifyListeners();
     } catch (e) {
